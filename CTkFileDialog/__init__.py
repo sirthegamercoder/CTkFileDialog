@@ -15,7 +15,7 @@ from ._functions import (
     asksaveasfile,
     asksaveasfilename,
 )
-from . import Constants
+from . import constants
 
 __version__ = "0.6.0"
 __all__ = [
@@ -26,5 +26,5 @@ __all__ = [
     "askopenfilenames",
     "asksaveasfile",
     "asksaveasfilename",
-    "Constants",
+    "constants",
 ]

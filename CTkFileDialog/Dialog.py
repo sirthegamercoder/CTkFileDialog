@@ -3,7 +3,7 @@ import re
 import time
 import platform
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import List, Optional
 
 import cv2
 import shutil
@@ -25,18 +25,21 @@ def _set_window_icon(
     window: tk.Misc,
     icon_path: Optional[str],
     cache: Optional[dict] = None,
+    temp_icos: Optional[dict] = None,
 ) -> None:
     if not icon_path:
         return
     if cache is None:
         cache = {}
+    if temp_icos is None:
+        temp_icos = {}
 
     try:
         if current_system == "Windows":
-            ico_path = cache.get(("ico", icon_path))
+            ico_path = temp_icos.get(icon_path)
             if ico_path is None:
                 ico_path = _make_temp_ico(icon_path)
-                cache[("ico", icon_path)] = ico_path
+                temp_icos[icon_path] = ico_path
             if ico_path:
                 window.wm_iconbitmap(ico_path)
         else:
@@ -116,7 +119,7 @@ def _load_ctk_icon(
     if cache is None:
         cache = {}
 
-    cache_key = (key, size)
+    cache_key = ("ctk", key, size)
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -208,6 +211,8 @@ class _DrawApp:
         ".gz": "gz",
     }
 
+    _MULTI_METHODS = frozenset(("askopenfilenames", "askopenfiles"))
+
     def __init__(
         self,
         method: str,
@@ -221,7 +226,7 @@ class _DrawApp:
         video_preview: bool = False,
         tool_tip: bool = False,
         title: str = "CTkFileDialog",
-        geometry: str = "1320x720",
+        geometry: str = "786x473",
         icon_path: Optional[str] = None,
     ) -> None:
         self.method = method
@@ -245,6 +250,10 @@ class _DrawApp:
         self._temp_item: Optional[str] = None
         self._temp_items: list = []
         self._all_buttons: list = []
+        self._drag_active = False
+        self._drag_moved = False
+        self._drag_anchor: tuple = (0, 0)
+        self._drag_anchor_path: Optional[str] = None
         self.tab_index = -1
         self.LOADED = 0
         self.BATCH = 30
@@ -254,11 +263,13 @@ class _DrawApp:
         self._scroll_job: Optional[str] = None
         self._load_job: Optional[str] = None
         self._scroll_accum = 0
+        self._button_map: dict = {}
 
         self._BASE_DIR = Path(__file__).parent
         self._icons_dir = self._BASE_DIR / "icons"
 
         self._icon_cache: dict = {}
+        self._temp_icos: dict = {}
         self._image_cache: dict = {}
         self._video_cache: dict = {}
         self._info_cache: dict = {}
@@ -269,7 +280,7 @@ class _DrawApp:
         self.app.title(title)
         self.app.geometry(geometry)
         if icon_path:
-            _set_window_icon(self.app, icon_path, self._icon_cache)
+            _set_window_icon(self.app, icon_path, self._icon_cache, self._temp_icos)
         self.app.protocol("WM_DELETE_WINDOW", self.protocol_windows)
         self.app.bind("<Alt-Left>", lambda _: self._go_back())
 
@@ -285,9 +296,10 @@ class _DrawApp:
     def _can_opencv_open(self, path: str) -> bool:
         try:
             cap = cv2.VideoCapture(path)
-            ok = cap.isOpened()
-            cap.release()
-            return ok
+            try:
+                return cap.isOpened()
+            finally:
+                cap.release()
         except Exception:
             return False
 
@@ -334,13 +346,6 @@ class _DrawApp:
                     pass
                 setattr(self, attr, None)
 
-        for k, v in list(self._icon_cache.items()):
-            if k[0] == "ico" and v:
-                try:
-                    os.remove(v)
-                except Exception:
-                    pass
-
         for tmp in self._cv_safe_cache.values():
             try:
                 os.remove(tmp)
@@ -348,10 +353,21 @@ class _DrawApp:
                 pass
         self._cv_safe_cache.clear()
 
+        self._thumb_cache.clear()
+        self._info_cache.clear()
+
         try:
             self.app.destroy()
         except Exception:
             pass
+
+        for ico in list(self._temp_icos.values()):
+            if ico:
+                try:
+                    os.remove(ico)
+                except Exception:
+                    pass
+        self._temp_icos.clear()
 
     def _icon(self, key: str, size: int = 32) -> ctk.CTkImage:
         return _load_ctk_icon(
@@ -380,9 +396,10 @@ class _DrawApp:
     def _is_video(path: str) -> bool:
         try:
             cap = cv2.VideoCapture(path)
-            valid = cap.isOpened()
-            cap.release()
-            return valid
+            try:
+                return cap.isOpened()
+            finally:
+                cap.release()
         except Exception:
             return False
 
@@ -405,6 +422,7 @@ class _DrawApp:
     def _get_video_frame(
         self, path: str, frame_number: int = 10
     ) -> Optional[Image.Image]:
+        cap = None
         try:
             cap = cv2.VideoCapture(path)
             if not cap.isOpened() and not path.isascii():
@@ -412,12 +430,17 @@ class _DrawApp:
                 cap = cv2.VideoCapture(self._opencv_safe_path(path))
             cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
             ret, frame = cap.read()
-            cap.release()
             if ret:
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 return Image.fromarray(frame)
         except Exception:
             pass
+        finally:
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception:
+                    pass
         return None
 
     def _get_info(self, path: str) -> str:
@@ -448,7 +471,6 @@ class _DrawApp:
         if self.method != "askdirectory":
             self._temp_item = None
         self._temp_items.clear()
-        self.selected_objects.clear()
         for btn in self._all_buttons:
             if btn.winfo_exists():
                 try:
@@ -478,6 +500,7 @@ class _DrawApp:
                 message="Invalid path.",
                 title="Error",
                 icon="cancel",
+                sound=True,
             )
             return
 
@@ -509,6 +532,7 @@ class _DrawApp:
                     option_1="Yes",
                     option_2="No",
                     option_focus=2,
+                    sound=True,
                 )
                 if msg.get() == "No":
                     return
@@ -516,23 +540,10 @@ class _DrawApp:
             self._close_app()
             return
 
-        if self.method == "askopenfile":
-            if not os.path.isfile(path):
-                CTkMessagebox(
-                    master=self.app,
-                    message="File not found!",
-                    title="Error",
-                    icon="cancel",
-                )
-                self._update_entry(str(self.current_path))
-                return
-            self._temp_item = path
-            self._update_entry(path)
-            return
-
         if os.path.isfile(path):
             self._temp_item = path
             self._update_entry(path)
+            self._close_app()
             return
 
         self._update_entry(str(self.current_path))
@@ -541,6 +552,7 @@ class _DrawApp:
             message="Not a regular file.",
             title="Error",
             icon="cancel",
+            sound=True,
         )
 
     def _close_app(self):
@@ -557,6 +569,13 @@ class _DrawApp:
                 and os.path.isdir(candidate)
             ):
                 self.selected_file = candidate
+                self.protocol_windows()
+                return
+
+        if self.method in self._MULTI_METHODS and self._temp_items:
+            valid = [p for p in self._temp_items if _path_is_selectable(p)]
+            if valid:
+                self.selected_objects = valid
                 self.protocol_windows()
                 return
 
@@ -580,6 +599,7 @@ class _DrawApp:
                 option_2="No",
                 icon="warning",
                 option_focus=2,
+                sound=True,
             )
             if msg.get() == "Yes":
                 self.selected_file = None
@@ -595,16 +615,7 @@ class _DrawApp:
             width=70,
             command=on_exit,
             hover_color="red",
-        ).pack(side="left", fill="x")
-
-        self.PathEntry = ctk.CTkEntry(
-            master=top_bar, width=1070, corner_radius=0, insertwidth=0
-        )
-        self.PathEntry.insert(0, _System.get_path(str(self.current_path)))
-        self.PathEntry.pack(side="right", fill="y", padx=10, pady=10)
-        self.PathEntry.bind(
-            "<Return>", lambda _: self.navigate_to(self.PathEntry.get())
-        )
+        ).pack(side="left", padx=(0, 10), pady=10)
 
         ctk.CTkButton(
             master=top_bar,
@@ -612,7 +623,7 @@ class _DrawApp:
             image=self._icon("back", size=20),
             width=70,
             command=self._go_back,
-        ).pack(side="left", fill="x", padx=10, pady=10)
+        ).pack(side="left", padx=(0, 10), pady=10)
 
         ctk.CTkButton(
             master=top_bar,
@@ -620,7 +631,14 @@ class _DrawApp:
             font=("Segoe UI", 15),
             width=70,
             command=self._close_app,
-        ).pack(side="left", fill="x", padx=10, pady=10)
+        ).pack(side="left", padx=(0, 10), pady=10)
+
+        self.PathEntry = ctk.CTkEntry(master=top_bar, corner_radius=0, insertwidth=0)
+        self.PathEntry.insert(0, _System.get_path(str(self.current_path)))
+        self.PathEntry.pack(side="left", fill="x", expand=True, padx=(0, 10), pady=10)
+        self.PathEntry.bind(
+            "<Return>", lambda _: self.navigate_to(self.PathEntry.get())
+        )
 
         if self.autocomplete:
             for key in ("<Down>", "<Up>", "<Tab>"):
@@ -737,7 +755,69 @@ class _DrawApp:
         self.content_frame = ctk.CTkFrame(master=self.CenterSideFrame)
         self.content_frame.pack(side="top", fill="both", expand=True, padx=20, pady=10)
 
+        self._columns = 5
+        self._track_canvas_width()
+        self._bind_drag_to_canvas()
+
         self._list_files()
+
+    def _track_canvas_width(self) -> None:
+        canvas = self.CenterSideFrame._parent_canvas
+        inner = self.CenterSideFrame
+
+        def _inner_window_id():
+            wid = getattr(inner, "_create_window_id", None)
+            if wid is not None:
+                return wid
+            try:
+                target = str(inner._w)
+            except AttributeError:
+                target = None
+            for item in canvas.find_all():
+                if canvas.type(item) == "window":
+                    try:
+                        if target is not None and canvas.itemcget(item, "window") == target:
+                            return item
+                    except TclError:
+                        continue
+            return None
+
+        def _on_canvas_configure(event):
+            wid = _inner_window_id()
+            if wid is not None:
+                try:
+                    canvas.itemconfigure(wid, width=event.width)
+                except TclError:
+                    pass
+            new_cols = max(1, event.width // 200)
+            if new_cols != self._columns:
+                self._columns = new_cols
+                self._relayout_buttons()
+
+        canvas.bind("<Configure>", _on_canvas_configure, add="+")
+
+    def _bind_drag_to_canvas(self) -> None:
+        canvas = self.CenterSideFrame._parent_canvas
+        for widget in (canvas, self.content_frame):
+            widget.bind(
+                "<Button-1>",
+                lambda e: self._drag_press_canvas(e),
+                add="+",
+            )
+            widget.bind("<B1-Motion>", lambda e: self._drag_motion(e), add="+")
+            widget.bind("<ButtonRelease-1>", lambda e: self._drag_release(e), add="+")
+
+    def _drag_press_canvas(self, event) -> None:
+        if self.method not in self._MULTI_METHODS:
+            return
+        ctrl = bool(event.state & 0x0004) or bool(event.state & 0x0008)
+        self._drag_active = True
+        self._drag_moved = False
+        self._drag_anchor = (event.x_root, event.y_root)
+        self._drag_anchor_path = None
+        if not ctrl:
+            self._reset_selection()
+            self._temp_items = []
 
     def _bind_scroll(self) -> None:
         canvas = self.CenterSideFrame._parent_canvas
@@ -826,41 +906,96 @@ class _DrawApp:
             except Exception:
                 pass
 
-    def _handle_click(self, event, path: str, button: ctk.CTkButton):
-        ctrl_pressed = bool(event.state & 0x0004)
+    def _drag_press(self, event, path: str, button: ctk.CTkButton) -> None:
+        ctrl = bool(event.state & 0x0004) or bool(event.state & 0x0008)
+        self._drag_active = True
+        self._drag_moved = False
+        self._drag_anchor = (event.x_root, event.y_root)
+        self._drag_anchor_path = path
 
-        if not ctrl_pressed:
+        if not ctrl:
             self._reset_selection()
-            if os.path.isdir(path):
-                self.navigate_to(path)
-                return
-            self._temp_item = path
-            button.configure(fg_color="blue")
-            self._all_buttons.append(button)
-            return
+            self._temp_items = [path]
+            self._highlight_button(button, True)
 
-        if self.method not in ("askopenfilenames", "askopenfiles"):
-            return
-
-        if path in self._temp_items:
+        if ctrl and path in self._temp_items:
             self._temp_items.remove(path)
-            button.configure(
-                fg_color="transparent",
-                hover_color="#8da3ae",
-                text_color=self._text_color,
-            )
-            if button in self._all_buttons:
-                self._all_buttons.remove(button)
-        else:
+            self._highlight_button(button, False)
+        elif ctrl:
             self._temp_items.append(path)
-            button.configure(fg_color="blue")
-            if button not in self._all_buttons:
-                self._all_buttons.append(button)
+            self._highlight_button(button, True)
+
+    def _drag_motion(self, event) -> None:
+        if not getattr(self, "_drag_active", False):
+            return
+        ax, ay = self._drag_anchor
+        if abs(event.x_root - ax) < 4 and abs(event.y_root - ay) < 4:
+            return
+        self._drag_moved = True
+
+        ctrl = bool(event.state & 0x0004) or bool(event.state & 0x0008)
+        if ctrl and self._drag_anchor_path is not None:
+            return
+
+        x0, y0 = min(ax, event.x_root), min(ay, event.y_root)
+        x1, y1 = max(ax, event.x_root), max(ay, event.y_root)
+
+        new_set = set()
+        for path, btn in self._button_map.items():
+            if not btn.winfo_exists():
+                continue
+            bx, by = btn.winfo_rootx(), btn.winfo_rooty()
+            bw, bh = btn.winfo_width(), btn.winfo_height()
+            if bx < x1 and bx + bw > x0 and by < y1 and by + bh > y0:
+                new_set.add(path)
+
+        old_set = set(self._temp_items)
+        for path in old_set - new_set:
+            btn = self._button_map.get(path)
+            if btn is not None and btn.winfo_exists():
+                self._highlight_button(btn, False)
+        for path in new_set - old_set:
+            btn = self._button_map.get(path)
+            if btn is not None and btn.winfo_exists():
+                self._highlight_button(btn, True)
+
+        self._temp_items = list(new_set)
+
+    def _drag_release(self, event) -> None:
+        if not getattr(self, "_drag_active", False):
+            return
+        self._drag_active = False
+
+        def _grid_key(p):
+            btn = self._button_map.get(p)
+            if btn is None or not btn.winfo_exists():
+                return (0, 0)
+            info = btn.grid_info()
+            return (int(info.get("row", 0)), int(info.get("column", 0)))
+
+        self._temp_items.sort(key=_grid_key)
+        self._all_buttons = [
+            self._button_map[p]
+            for p in self._temp_items
+            if p in self._button_map and self._button_map[p].winfo_exists()
+        ]
+        self._drag_anchor_path = None
+        self._drag_moved = False
+
+    def _highlight_button(self, button: ctk.CTkButton, on: bool) -> None:
+        try:
+            if on:
+                button.configure(fg_color="blue")
+            else:
+                button.configure(
+                    fg_color="transparent",
+                    hover_color="#8da3ae",
+                    text_color=self._text_color,
+                )
+        except TclError:
+            pass
 
     def _load_batch(self, count: int) -> None:
-        columns = 5
-        row = self.LOADED // columns
-        col = self.LOADED % columns
         base = self.current_path
 
         while self.LOADED < len(self.archivos) and count > 0:
@@ -874,8 +1009,8 @@ class _DrawApp:
             icon = self._get_icon(full_path, name)
 
             command = None
-            if self.method not in ("askopenfilenames", "askopenfiles"):
-                command = lambda p=full_path: self.navigate_to(p)
+            if self.method not in self._MULTI_METHODS:
+                command = lambda p=full_path: self._select_single(p)
 
             button = ctk.CTkButton(
                 master=self.content_frame,
@@ -898,23 +1033,62 @@ class _DrawApp:
                     add="+",
                 )
 
-            if self.method in ("askopenfilenames", "askopenfiles"):
+            if self.method in self._MULTI_METHODS:
                 button.bind(
                     "<Button-1>",
-                    lambda event, p=full_path, b=button: self._handle_click(
-                        event, p, b
-                    ),
+                    lambda e, p=full_path, b=button: self._drag_press(e, p, b),
+                )
+                button.bind(
+                    "<B1-Motion>",
+                    lambda e: self._drag_motion(e),
+                    add="+",
+                )
+                button.bind(
+                    "<ButtonRelease-1>",
+                    lambda e: self._drag_release(e),
+                    add="+",
+                )
+            else:
+                button.bind(
+                    "<Double-Button-1>",
+                    lambda _e, p=full_path: self._confirm_single(p),
                 )
 
-            button.grid(row=row, column=col, padx=10, pady=10)
-
-            col += 1
-            if col >= columns:
-                col = 0
-                row += 1
+            self._all_buttons.append(button)
+            self._button_map[full_path] = button
+            self._place_button(button, self.LOADED)
 
             self.LOADED += 1
             count -= 1
+
+    def _place_button(self, button: ctk.CTkButton, index: int) -> None:
+        columns = max(1, self._columns)
+        row = index // columns
+        col = index % columns
+        button.grid(row=row, column=col, padx=10, pady=10)
+
+    def _relayout_buttons(self) -> None:
+        for i, btn in enumerate(self._all_buttons):
+            if btn.winfo_exists():
+                self._place_button(btn, i)
+
+    def _select_single(self, path: str) -> None:
+        if os.path.isdir(path):
+            self.navigate_to(path)
+            return
+        self._reset_selection()
+        self._temp_item = path
+        btn = self._button_map.get(path)
+        if btn is not None and btn.winfo_exists():
+            btn.configure(fg_color="blue")
+            self._all_buttons.append(btn)
+
+    def _confirm_single(self, path: str) -> None:
+        if os.path.isdir(path):
+            self.navigate_to(path)
+            return
+        self._select_single(path)
+        self._close_app()
 
     def _attach_tooltip(self, button: ctk.CTkButton, path: str) -> None:
         if getattr(button, "_tip", None) is not None:
@@ -1006,10 +1180,12 @@ class _DrawApp:
             pass
 
         self._clear_content()
+        self._button_map.clear()
 
         self._image_cache.clear()
         self._video_cache.clear()
         self._info_cache.clear()
+        self._thumb_cache.clear()
 
         try:
             entries = list(os.scandir(self.current_path))
@@ -1019,6 +1195,7 @@ class _DrawApp:
                 message="Permission denied!",
                 title="Error",
                 icon="cancel",
+                sound=True,
             )
             return
         except OSError as e:
@@ -1027,6 +1204,7 @@ class _DrawApp:
                 message=f"Cannot read directory:\n{e}",
                 title="Error",
                 icon="cancel",
+                sound=True,
             )
             return
 
@@ -1080,6 +1258,8 @@ class _MiniDialog:
         "default": "filetypes/text.png",
     }
 
+    _MULTI_METHODS = frozenset(("askopenfilenames", "askopenfiles"))
+
     def __init__(
         self,
         method: str,
@@ -1100,6 +1280,7 @@ class _MiniDialog:
         self.autocomplete = autocomplete
         self.tab_index = -1
         self.max_index = 0
+        self.absolute_paths: list = []
 
         resolved = _System.parse_path(initial_dir or os.getcwd())
         if not os.path.isdir(resolved):
@@ -1114,6 +1295,7 @@ class _MiniDialog:
         self._PATH = os.path.dirname(os.path.realpath(__file__))
         self._icons_dir = Path(self._PATH) / "icons"
         self._icon_cache: dict = {}
+        self._temp_icos: dict = {}
         self.folder_image = self._load_image(
             os.path.join(self._PATH, "icons/_IconsMini/folder.png")
         )
@@ -1125,7 +1307,7 @@ class _MiniDialog:
         self.master.geometry(geometry)
         self.master.title(title)
         if icon_path:
-            _set_window_icon(self.master, icon_path, self._icon_cache)
+            _set_window_icon(self.master, icon_path, self._icon_cache, self._temp_icos)
         self.master.bind("<Alt-Left>", lambda _: self._up())
         self.master.protocol("WM_DELETE_WINDOW", self._on_cancel)
 
@@ -1138,7 +1320,6 @@ class _MiniDialog:
             self.master.grab_set()
         except TclError:
             pass
-        self.master.wait_window()
 
     def _icon(self, key: str, size: int = 20) -> Optional[ctk.CTkImage]:
         return _load_ctk_icon(
@@ -1216,14 +1397,26 @@ class _MiniDialog:
                 foreground=[("selected", "#000000")],
             )
 
-        select_mode = (
-            "extended"
-            if self.method in ("askopenfilenames", "askopenfiles")
-            else "browse"
-        )
+        select_mode = "extended" if self.method in self._MULTI_METHODS else "browse"
         self.tree = ttk.Treeview(tree_frame, show="tree", selectmode=select_mode)
         self.tree.bind("<Double-1>", self._on_click)
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
         self.tree.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+
+    def _on_tree_select(self, _event=None):
+        if self.method in self._MULTI_METHODS:
+            return
+        sel = self.tree.selection()
+        if not sel:
+            return
+        item = sel[0]
+        try:
+            idx = self.tree.index(item)
+        except TclError:
+            return
+        if 0 <= idx < len(self.absolute_paths):
+            self.selected_item = self.absolute_paths[idx]
+            self.update_entry(self.selected_item)
 
     @staticmethod
     def _load_image(image: str) -> tk.PhotoImage:
@@ -1248,6 +1441,7 @@ class _MiniDialog:
                 message="Directory not found!",
                 title="Error",
                 icon="cancel",
+                sound=True,
             )
             self.update_entry(self.initial_dir)
             return
@@ -1266,6 +1460,7 @@ class _MiniDialog:
                 message="Permission denied!",
                 title="Error",
                 icon="cancel",
+                sound=True,
             )
             self.update_entry(self.initial_dir)
             return
@@ -1275,6 +1470,7 @@ class _MiniDialog:
                 message=f"Cannot read directory:\n{e}",
                 title="Error",
                 icon="cancel",
+                sound=True,
             )
             self.update_entry(self.initial_dir)
             return
@@ -1299,13 +1495,9 @@ class _MiniDialog:
             icon = self.folder_image if f.is_dir() else self.file_image
             self.tree.insert("", tk.END, text=f.name, image=icon)
 
-        if self.autocomplete:
-            self.absolute_paths = [f.path for f in ordered]
-            self.max_index = len(self.absolute_paths)
-            self.tab_index = -1
-        else:
-            self.absolute_paths = []
-            self.max_index = 0
+        self.absolute_paths = [f.path for f in ordered]
+        self.max_index = len(self.absolute_paths)
+        self.tab_index = -1
 
     def update_entry(self, path: str):
         self.path_entry.configure(state="normal")
@@ -1353,6 +1545,7 @@ class _MiniDialog:
                 message="Invalid path.",
                 title="Error",
                 icon="cancel",
+                sound=True,
             )
             return
 
@@ -1371,15 +1564,17 @@ class _MiniDialog:
             title="Error",
             icon="cancel",
             message="No such file or directory!",
+            sound=True,
         )
 
     def _cleanup(self):
-        for k, v in list(self._icon_cache.items()):
-            if k[0] == "ico" and v:
+        for ico in list(self._temp_icos.values()):
+            if ico:
                 try:
-                    os.remove(v)
+                    os.remove(ico)
                 except Exception:
                     pass
+        self._temp_icos.clear()
 
     def _on_cancel(self, destroy: bool = True):
         self.selected_path = None
@@ -1387,34 +1582,45 @@ class _MiniDialog:
         self.selected_item = None
         self._finalize = False
         if destroy:
+            try:
+                self.master.destroy()
+            except Exception:
+                pass
             self._cleanup()
-            self.master.destroy()
 
     def _on_select(self):
         raw = self.path_entry.get().strip()
         path = _System.parse_path(raw) if raw else None
 
+        if self.method in ("askopenfilename", "askopenfile", "askdirectory"):
+            sel = self.tree.selection()
+            if sel and self.absolute_paths:
+                idx = self.tree.index(sel[0])
+                if 0 <= idx < len(self.absolute_paths):
+                    path = self.absolute_paths[idx]
+
         if (
-            self.method
-            in (
-                "askopenfilename",
-                "askopenfile",
-                "askdirectory",
-            )
+            self.method in ("askopenfilename", "askopenfile", "askdirectory")
             and path
             and _path_is_selectable(path)
         ):
             if self.method == "askdirectory" and os.path.isdir(path):
                 self.selected_path = path
                 self._finalize = True
+                try:
+                    self.master.destroy()
+                except Exception:
+                    pass
                 self._cleanup()
-                self.master.destroy()
                 return
             if self.method != "askdirectory" and os.path.isfile(path):
                 self.selected_path = path
                 self._finalize = True
+                try:
+                    self.master.destroy()
+                except Exception:
+                    pass
                 self._cleanup()
-                self.master.destroy()
                 return
 
         if self.method in ("asksaveasfile", "asksaveasfilename"):
@@ -1427,6 +1633,7 @@ class _MiniDialog:
                     message="Parent directory does not exist.",
                     title="Error",
                     icon="cancel",
+                    sound=True,
                 )
                 return
             if os.path.exists(path) and self._extra_method != "askopenfile":
@@ -1438,16 +1645,20 @@ class _MiniDialog:
                     option_1="Yes",
                     option_2="No",
                     option_focus=2,
+                    sound=True,
                 )
                 if opts.get() == "No":
                     return
             self.selected_path = path
             self._finalize = True
+            try:
+                self.master.destroy()
+            except Exception:
+                pass
             self._cleanup()
-            self.master.destroy()
             return
 
-        if self.method in ("askopenfiles", "askopenfilenames"):
+        if self.method in self._MULTI_METHODS:
             if not self.absolute_paths:
                 return
             selected = self.tree.selection()
@@ -1461,31 +1672,12 @@ class _MiniDialog:
             if paths:
                 self.selected_paths = paths
                 self._finalize = True
+                try:
+                    self.master.destroy()
+                except Exception:
+                    pass
                 self._cleanup()
-                self.master.destroy()
             return
-
-        if self.method in ("askopenfilename", "askopenfile", "askdirectory"):
-            if not self.selected_item:
-                return
-            if not _path_is_selectable(self.selected_item):
-                CTkMessagebox(
-                    master=self.master,
-                    message="Path no longer exists.",
-                    title="Error",
-                    icon="cancel",
-                )
-                return
-            if self.method == "askdirectory":
-                if not os.path.isdir(self.selected_item):
-                    return
-            else:
-                if not os.path.isfile(self.selected_item):
-                    return
-            self.selected_path = self.selected_item
-            self._finalize = True
-            self._cleanup()
-            self.master.destroy()
 
     def _on_click(self, event=None):
         selected = self.tree.focus()
@@ -1510,6 +1702,7 @@ class _MiniDialog:
             return
 
         self.update_entry(target)
+        self._on_select()
 
     def _up(self):
         current = _System.parse_path(self.initial_dir)

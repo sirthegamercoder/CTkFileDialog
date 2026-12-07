@@ -1,7 +1,7 @@
 import customtkinter as ctk
 
 import CTkFileDialog
-from CTkFileDialog.Constants import PWD
+from CTkFileDialog.constants import PWD
 
 
 def open_mini_file() -> None:
@@ -28,7 +28,7 @@ def open_normal_file() -> None:
         tool_tip=True,
         initial_dir=PWD,  # Supports $HOME, %TMP%, etc.
         geometry=(
-            "1320x720",  # Normal dialog geometry
+            "786x473",  # Normal dialog geometry
             "500x400",  # Mini dialog geometry
         ),
         title="Open File, please!",
@@ -37,6 +37,21 @@ def open_normal_file() -> None:
         print(f"[+] Selected file -> {file}")
     else:
         print("[!] No file selected (Default dialog cancelled)")
+
+def open_multi_files() -> None:
+    files = CTkFileDialog.askopenfilenames(
+        style="Default",
+        autocomplete=True,
+        initial_dir=PWD,
+        title="Select files",
+        geometry=("786x473", "500x400"),
+    )
+    if files:
+        print(f"[+] Selected {len(files)} file(s):")
+        for f in files:
+            print(f"    {f}")
+    else:
+        print("[!] No files selected")
 
 
 def main() -> None:
@@ -58,6 +73,12 @@ def main() -> None:
         master=frame,
         command=open_normal_file,
         text="📂 Full Dialog",
+    ).pack(pady=10)
+
+    ctk.CTkButton(
+        master=frame,
+        command=open_multi_files,
+        text="📂📂 Multi-File Dialog",
     ).pack(pady=10)
 
     ctk.CTkButton(

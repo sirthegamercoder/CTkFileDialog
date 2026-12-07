@@ -1,12 +1,13 @@
 import ctypes
 import os
 import platform
-from ctypes import wintypes
 from pathlib import Path
 
 _IS_WINDOWS = platform.system() == "Windows"
 
 if _IS_WINDOWS:
+    from ctypes import wintypes
+
     _advapi32 = ctypes.windll.advapi32
     _kernel32 = ctypes.windll.kernel32
 

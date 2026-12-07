@@ -29,6 +29,26 @@ _WRITE_MODES = frozenset("wax+")
 _DEFAULT_GEOMETRY: Tuple[str, str] = ("1320x720", "500x400")
 _DEFAULT_TITLE = "CTkFileDialog"
 
+_CANONICAL = {
+    "askopenfile": "askopenfilename",
+    "askopenfiles": "askopenfilenames",
+    "asksaveasfile": "asksaveasfilename",
+}
+
+
+def _normalize_filetypes(filetypes: FileTypes):
+    if not filetypes:
+        return None
+    out: List[str] = []
+    for item in filetypes:
+        pattern = item[1] if isinstance(item, (tuple, list)) else item
+        for part in str(pattern).split(";"):
+            part = part.strip()
+            if part in ("*", "*.*", ""):
+                return None
+            out.append(part.lstrip("*."))
+    return out or None
+
 
 def _open_checked(path: str, mode: str, **kwargs):
     if any(c in mode for c in _WRITE_MODES):
@@ -53,13 +73,16 @@ def _run_dialog(
     title: str = _DEFAULT_TITLE,
     icon: Optional[str] = None,
 ):
+    canonical = _CANONICAL.get(method, method)
+    normalized = _normalize_filetypes(filetypes)
+
     if style == "Default":
         app = _DrawApp(
-            filetypes=filetypes,
+            filetypes=normalized,
             current_path=initial_dir,
             hidden=hidden,
             preview_img=preview_img,
-            method=method,
+            method=canonical,
             autocomplete=autocomplete,
             video_preview=video_preview,
             tool_tip=tool_tip,
@@ -70,9 +93,9 @@ def _run_dialog(
         app.app.wait_window()
         return app
 
-    return _MiniDialog(
-        method=method,
-        filetypes=filetypes,
+    app = _MiniDialog(
+        method=canonical,
+        filetypes=normalized,
         initial_dir=initial_dir,
         autocomplete=autocomplete,
         hidden=hidden,
@@ -80,6 +103,8 @@ def _run_dialog(
         title=title,
         icon_path=icon,
     )
+    app.master.wait_window()
+    return app
 
 
 def _selected_single(app, style: str) -> Optional[str]:
@@ -303,7 +328,7 @@ def askopenfiles(
     **kwargs,
 ):
     app = _run_dialog(
-        "askopenfilenames",
+        "askopenfiles",
         style,
         filetypes=filetypes,
         hidden=hidden,

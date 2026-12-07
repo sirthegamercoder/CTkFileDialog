@@ -1,17 +1,26 @@
 from pathlib import Path
 import os
+import tempfile
 
 # Current working directory (e.g., where the program was launched)
 PWD = str(Path.cwd())
 
 # User's home directory (e.g., /home/user or C:\Users\user)
-HOME = str(Path.home())
+try:
+    HOME = str(Path.home())
+except RuntimeError:
+    HOME = PWD
 
-# System PATH split into a list of directories
-PATH = os.getenv("PATH").split(os.pathsep)
+# System PATH split into a list of directories (guard against unset PATH)
+PATH = os.getenv("PATH", "").split(os.pathsep) if os.getenv("PATH") else []
 
-# Temporary directory (fallback to /tmp if no env vars are set)
-TEMP = os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP")
+# Temporary directory (fallback to the platform default if no env vars are set)
+TEMP = (
+    os.getenv("TMPDIR")
+    or os.getenv("TEMP")
+    or os.getenv("TMP")
+    or tempfile.gettempdir()
+)
 
 # XDG-compliant user configuration directory (default: ~/.config)
 CONFIG_DIR = os.getenv("XDG_CONFIG_HOME", str(Path(HOME) / ".config"))
