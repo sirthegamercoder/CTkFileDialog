@@ -38,6 +38,7 @@ def open_normal_file() -> None:
     else:
         print("[!] No file selected (Default dialog cancelled)")
 
+
 def open_multi_files() -> None:
     files = CTkFileDialog.askopenfilenames(
         style="Default",

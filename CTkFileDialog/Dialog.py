@@ -776,7 +776,10 @@ class _DrawApp:
             for item in canvas.find_all():
                 if canvas.type(item) == "window":
                     try:
-                        if target is not None and canvas.itemcget(item, "window") == target:
+                        if (
+                            target is not None
+                            and canvas.itemcget(item, "window") == target
+                        ):
                             return item
                     except TclError:
                         continue
