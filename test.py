@@ -73,19 +73,19 @@ def main() -> None:
     ctk.CTkButton(
         master=frame,
         command=open_normal_file,
-        text="📂 Full Dialog",
+        text="Full Dialog",
     ).pack(pady=10)
 
     ctk.CTkButton(
         master=frame,
         command=open_multi_files,
-        text="📂📂 Multi-File Dialog",
+        text="Multi-File Dialog",
     ).pack(pady=10)
 
     ctk.CTkButton(
         master=frame,
         command=open_mini_file,
-        text="🗂️ Mini Dialog",
+        text="Mini Dialog",
     ).pack(pady=10)
 
     def toggle_theme() -> None:
