@@ -2,27 +2,27 @@
 
 <h3 align="center">A modern and fully customizable File Dialog for CustomTkinter — a must-have extension pack!</h3>
 
-## 🔧 About This Fork
+## About This Fork
 
 This is a rewritten fork (by [sirthegamercoder](https://github.com/sirthegamercoder)), this fork is based on the original repository, which is no longer maintained, so it aims to carry on the legacy of the original repository.
 
 ---
 
-## 🚀 Features
+## Features
 
-- 🔍 Autocomplete in the path entry field (with `Tab`, `Up`, and `Down`)
-- 🖼️ Live image preview
-- 🎥 Video thumbnail preview
-- 📁 Directory selection
-- 💾 Save file dialog (return path or open file)
-- ❔ Tooltip support
-- 🖥️ Shell path syntax support
-- ⌨️ Backspace using Alt + Left Arrow shortcut
-- 💡 Data type validation at runtime and for static type analyzers
+- Autocomplete in the path entry field (with `Tab`, `Up`, and `Down`)
+- Live image preview
+- Video thumbnail preview
+- Directory selection
+- Save file dialog (return path or open file)
+- Tooltip support
+- Shell path syntax support
+- Backspace using Alt + Left Arrow shortcut
+- Data type validation at runtime and for static type analyzers
 
 ---
 
-## 📦 Installation
+## Installation
 
 ```bash
 # Using Bash
@@ -47,9 +47,9 @@ pip install CTkFileDialog@git+https://github.com/sirthegamercoder/CTkFileDialog
 
 ---
 
-## 🧪 Demo — All Methods
+## Demo - All Methods
 
-### 🗂️ Open File
+### Open File
 
 ```python
 import customtkinter as ctk
@@ -76,7 +76,7 @@ app.mainloop()
 
 ---
 
-### 🗂️ Open Multiple Files
+### Open Multiple Files
 
 ```python
 import customtkinter as ctk
@@ -103,7 +103,7 @@ app.mainloop()
 
 ---
 
-### 📁 Select Directory
+### Select Directory
 
 ```python
 import customtkinter as ctk
@@ -130,7 +130,7 @@ app.mainloop()
 
 ---
 
-### 💾 Save As (get path only)
+### Save As (get path only)
 
 ```python
 import customtkinter as ctk
@@ -157,7 +157,7 @@ app.mainloop()
 
 ---
 
-### 💾 Save As (write to file)
+### Save As (write to file)
 
 ```python
 import customtkinter as ctk
@@ -186,7 +186,7 @@ app.mainloop()
 
 ---
 
-## 🧩 Parameters
+## Parameters
 
 <div align="center">
 
@@ -201,7 +201,7 @@ app.mainloop()
 | `style`         | Defines the dialog style, by default it will be 'Default' but you can choose a small one ('Mini') |
 | `geometry`      | You define the geometry string in a tuple: Example ('NormalGM', 'MiniGeometry')                   |
 | `title`         | Define the title from the app, default will be "CTkFileDialog"                                    |
-| `icon`          | Set an app icon with a custom icon, by default will be None                                       |
+| `icon`          | Set an app icon with a custom icon, default will be None                                       |
 
 </div>
 
@@ -244,15 +244,15 @@ root.mainloop()
 
 </div>
 
-## 👨‍💻 Under Development
+## Under Development
 
 This tool is actively under development.  
-If you have any ideas, bugs, or requests — feel free to contribute!
+If you have any ideas, bugs, or requests - feel free to contribute!
 
 ---
 
-## 🔗 Repository
+## Repository
 
-👉 [GitHub Repo](https://github.com/sirthegamercoder/CTkFileDialog)
+[GitHub Repo](https://github.com/sirthegamercoder/CTkFileDialog)
 
 <h2 align="center"> I hope you like it! </h2>
