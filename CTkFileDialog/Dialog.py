@@ -501,7 +501,7 @@ class _DrawApp:
                 title="Error",
                 icon="cancel",
                 sound=True,
-            )
+            ).get()
             return
 
         if os.path.isdir(path):
@@ -519,7 +519,7 @@ class _DrawApp:
                 message="No such file or directory!",
                 title="Error",
                 icon="cancel",
-            )
+            ).get()
             return
 
         if self.method in ("asksaveasfile", "asksaveasfilename"):
@@ -553,7 +553,7 @@ class _DrawApp:
             title="Error",
             icon="cancel",
             sound=True,
-        )
+        ).get()
 
     def _close_app(self):
         if self.method == "asksaveasfilename":
@@ -1199,7 +1199,7 @@ class _DrawApp:
                 title="Error",
                 icon="cancel",
                 sound=True,
-            )
+            ).get()
             return
         except OSError as e:
             CTkMessagebox(
@@ -1208,7 +1208,7 @@ class _DrawApp:
                 title="Error",
                 icon="cancel",
                 sound=True,
-            )
+            ).get()
             return
 
         self.archivos = [
@@ -1445,7 +1445,7 @@ class _MiniDialog:
                 title="Error",
                 icon="cancel",
                 sound=True,
-            )
+            ).get()
             self.update_entry(self.initial_dir)
             return
 
@@ -1464,7 +1464,7 @@ class _MiniDialog:
                 title="Error",
                 icon="cancel",
                 sound=True,
-            )
+            ).get()
             self.update_entry(self.initial_dir)
             return
         except OSError as e:
@@ -1474,7 +1474,7 @@ class _MiniDialog:
                 title="Error",
                 icon="cancel",
                 sound=True,
-            )
+            ).get()
             self.update_entry(self.initial_dir)
             return
 
@@ -1549,7 +1549,7 @@ class _MiniDialog:
                 title="Error",
                 icon="cancel",
                 sound=True,
-            )
+            ).get()
             return
 
         if os.path.isdir(path):
@@ -1568,7 +1568,7 @@ class _MiniDialog:
             icon="cancel",
             message="No such file or directory!",
             sound=True,
-        )
+        ).get()
 
     def _cleanup(self):
         for ico in list(self._temp_icos.values()):
@@ -1637,7 +1637,7 @@ class _MiniDialog:
                     title="Error",
                     icon="cancel",
                     sound=True,
-                )
+                ).get()
                 return
             if os.path.exists(path) and self._extra_method != "askopenfile":
                 opts = CTkMessagebox(
